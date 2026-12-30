@@ -314,6 +314,7 @@ private fun TabContent(
         onToggleHideWatched = viewModel::setHideWatched,
         onBuildExportJson = viewModel::buildExportJson,
         onImportJson = viewModel::importJson,
+        onLoadExamples = viewModel::loadSampleExamples,
         onDeleteExamples = viewModel::deleteExampleVideos,
         onClearAllData = viewModel::clearAllData,
         onNotify = viewModel::notifyMessage,

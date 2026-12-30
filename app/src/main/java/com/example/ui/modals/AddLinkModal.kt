@@ -196,14 +196,14 @@ fun AddLinkModal(
                 onClick = {
                   val text = readClipboardText(context)
                   if (text.isNullOrBlank()) {
-                    onNotify("Clipboard kosong atau tidak dapat dibaca.")
+                    onNotify("Clipboard emulator kosong. Gunakan chip Isi Contoh di bawah.")
                   } else {
                     singleUrl = YouTubeParser.extractUrlFromText(text)
                     onNotify("Tautan ditempel dari clipboard.")
                   }
                 },
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.minimumInteractiveComponentSize().testTag("paste_clipboard_button"),
               ) {
                 Icon(
@@ -228,6 +228,46 @@ fun AddLinkModal(
               shape = RoundedCornerShape(8.dp),
               modifier = Modifier.fillMaxWidth().testTag("single_url_input"),
             )
+
+            // Quick-fill test URL chips (handy when testing in emulator without clipboard sync)
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Tes cepat:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              MiniSelectChip(
+                label = "Contoh Video",
+                selected = false,
+                onClick = {
+                  singleUrl = "https://www.youtube.com/watch?v=M7lc1UVf-VE"
+                  if (title.isBlank()) title = "Contoh: Video Demo Terkurasi"
+                  if (channelName.isBlank()) channelName = "Contoh · Edukasi"
+                },
+              )
+              MiniSelectChip(
+                label = "Contoh youtu.be",
+                selected = false,
+                onClick = {
+                  singleUrl = "https://youtu.be/dQw4w9WgXcQ"
+                  if (title.isBlank()) title = "Contoh: Tautan Singkat"
+                  if (channelName.isBlank()) channelName = "Contoh · Studio"
+                },
+              )
+              MiniSelectChip(
+                label = "Contoh Playlist",
+                selected = false,
+                onClick = {
+                  singleUrl = "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
+                  if (title.isBlank()) title = "Contoh: Daftar Putar Pilihan"
+                  if (channelName.isBlank()) channelName = "Contoh · Edukasi"
+                },
+              )
+            }
 
             // Inline parse feedback
             when (singleParseResult) {
@@ -328,27 +368,45 @@ fun AddLinkModal(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
               )
-              OutlinedButton(
-                onClick = {
-                  val text = readClipboardText(context)
-                  if (text.isNullOrBlank()) {
-                    onNotify("Clipboard kosong atau tidak dapat dibaca.")
-                  } else {
-                    batchText = if (batchText.isBlank()) text else "$batchText\n$text"
-                    onNotify("Teks ditempel dari clipboard.")
-                  }
-                },
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("batch_paste_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.ContentPaste,
-                  contentDescription = null,
-                  modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Tempel", style = MaterialTheme.typography.labelMedium)
+              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                  onClick = {
+                    val samples =
+                      "https://www.youtube.com/watch?v=M7lc1UVf-VE\n" +
+                        "https://youtu.be/dQw4w9WgXcQ\n" +
+                        "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
+                    batchText = if (batchText.isBlank()) samples else "$batchText\n$samples"
+                    if (channelName.isBlank()) channelName = "Contoh · Edukasi"
+                  },
+                  shape = RoundedCornerShape(8.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("batch_fill_samples_button"),
+                ) {
+                  Text("Isi Contoh", style = MaterialTheme.typography.labelMedium)
+                }
+
+                OutlinedButton(
+                  onClick = {
+                    val text = readClipboardText(context)
+                    if (text.isNullOrBlank()) {
+                      onNotify("Clipboard emulator kosong. Gunakan tombol Isi Contoh.")
+                    } else {
+                      batchText = if (batchText.isBlank()) text else "$batchText\n$text"
+                      onNotify("Teks ditempel dari clipboard.")
+                    }
+                  },
+                  shape = RoundedCornerShape(8.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("batch_paste_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.ContentPaste,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Tempel", style = MaterialTheme.typography.labelMedium)
+                }
               }
             }
 

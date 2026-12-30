@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.TubeBoxUiState
 import com.example.ui.components.ConfirmationModal
 import com.example.ui.components.CopyrightFooter
-import com.example.ui.components.TubeBoxLogoMark
 import com.example.ui.modals.editorialTextFieldColors
 import com.example.ui.modals.readClipboardText
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +74,7 @@ fun SettingsScreen(
   onToggleHideWatched: (Boolean) -> Unit,
   onBuildExportJson: suspend () -> String,
   onImportJson: (String, Boolean, (Boolean) -> Unit) -> Unit,
+  onLoadExamples: () -> Unit,
   onDeleteExamples: () -> Unit,
   onClearAllData: () -> Unit,
   onNotify: (String) -> Unit,
@@ -275,7 +275,7 @@ fun SettingsScreen(
                 OutlinedButton(
                   onClick = { saveJsonLauncher.launch("tubebox-backup.json") },
                   shape = RoundedCornerShape(8.dp),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                   modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("export_file_json_button"),
                 ) {
                   Icon(
@@ -302,7 +302,7 @@ fun SettingsScreen(
                     openJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                   },
                   shape = RoundedCornerShape(8.dp),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                   modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("import_file_json_button"),
                 ) {
                   Icon(
@@ -322,7 +322,7 @@ fun SettingsScreen(
                 OutlinedButton(
                   onClick = { showPasteImportDialog = true },
                   shape = RoundedCornerShape(8.dp),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                   modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("import_paste_json_button"),
                 ) {
                   Icon(
@@ -361,11 +361,25 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurface,
               )
 
+              if (state.totalCount == 0) {
+                OutlinedButton(
+                  onClick = onLoadExamples,
+                  shape = RoundedCornerShape(8.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                  modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("load_examples_button"),
+                ) {
+                  Text(
+                    text = "Muat 3 Item Contoh untuk Tes",
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+
               if (state.exampleCount > 0) {
                 OutlinedButton(
                   onClick = { showDeleteExamplesDialog = true },
                   shape = RoundedCornerShape(8.dp),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                   modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("delete_examples_button"),
                 ) {
                   Text(
@@ -397,7 +411,7 @@ fun SettingsScreen(
           }
         }
 
-        // About & Copyright Card
+        // Copyright-only footer card
         item(key = "about_copyright") {
           Surface(
             shape = RoundedCornerShape(10.dp),
@@ -405,29 +419,7 @@ fun SettingsScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column(
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                TubeBoxLogoMark(modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                  text = "TubeBox · v1.0",
-                  style = MaterialTheme.typography.titleMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-              }
-              Spacer(modifier = Modifier.height(6.dp))
-              Text(
-                text = "Kurasi video YouTube pribadi berbasis lokal. Tanpa login, tanpa API Key, tanpa pelacakan, dan bebas distraksi.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Spacer(modifier = Modifier.height(10.dp))
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-              CopyrightFooter(modifier = Modifier.padding(top = 4.dp))
-            }
+            CopyrightFooter(modifier = Modifier.padding(vertical = 4.dp))
           }
         }
       }

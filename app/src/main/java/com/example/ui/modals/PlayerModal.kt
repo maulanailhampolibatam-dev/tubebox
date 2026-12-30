@@ -1,8 +1,6 @@
 package com.example.ui.modals
 
 import android.annotation.SuppressLint
-import android.content.Intent
-import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -32,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -118,13 +115,14 @@ fun PlayerModal(
             ): Boolean {
               val url = request?.url?.toString() ?: return false
               return if (
-                url.contains("youtube-nocookie.com") ||
+                url.contains("youtube-nocookie.com/embed") ||
                   url.contains("youtube.com/embed") ||
-                  url.contains("googlevideo.com")
+                  url.contains("googlevideo.com") ||
+                  url == "about:blank"
               ) {
                 false
               } else {
-                openExternalUrl(context, url, onNotify)
+                onNotify("Akses ke YouTube dibatasi. Hanya video terkurasi yang diizinkan.")
                 true
               }
             }
@@ -336,7 +334,7 @@ fun PlayerModal(
               )
             }
             Text(
-              text = "Tag: ${item.tag} · Jika embed dinonaktifkan kreator, gunakan tombol Buka di YouTube.",
+              text = "Tag: ${item.tag} · Pemutar terkunci di dalam TubeBox.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
             )
@@ -345,60 +343,35 @@ fun PlayerModal(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
 
-        // Bottom player controls: Tutup | Buka di YouTube | Tandai Selesai | Hapus
+        // Bottom player controls: Tandai Selesai | Hapus | Tutup (no external YouTube exit)
         Column(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          Button(
+            onClick = { onToggleWatched(item) },
+            shape = RoundedCornerShape(8.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor =
+                  if (item.isWatched) MaterialTheme.colorScheme.tertiary
+                  else MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+              ),
+            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("player_toggle_watched_button"),
           ) {
-            Button(
-              onClick = { onToggleWatched(item) },
-              shape = RoundedCornerShape(8.dp),
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor =
-                    if (item.isWatched) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.primary,
-                  contentColor = Color.White,
-                ),
-              modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("player_toggle_watched_button"),
-            ) {
-              Icon(
-                imageVector =
-                  if (item.isWatched) Icons.Outlined.CheckCircle
-                  else Icons.Outlined.RadioButtonUnchecked,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = if (item.isWatched) "Selesai" else "Tandai Selesai",
-                maxLines = 1,
-              )
-            }
-
-            OutlinedButton(
-              onClick = { openExternalUrl(context, item.externalUrl, onNotify) },
-              shape = RoundedCornerShape(8.dp),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-              modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("player_open_youtube_button"),
-            ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = "Buka di YouTube",
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-              )
-            }
+            Icon(
+              imageVector =
+                if (item.isWatched) Icons.Outlined.CheckCircle
+                else Icons.Outlined.RadioButtonUnchecked,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = if (item.isWatched) "Selesai" else "Tandai Selesai",
+              maxLines = 1,
+            )
           }
 
           Row(
@@ -409,7 +382,7 @@ fun PlayerModal(
             OutlinedButton(
               onClick = { onRequestDelete(display) },
               shape = RoundedCornerShape(8.dp),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
               modifier = Modifier.minimumInteractiveComponentSize().testTag("player_delete_button"),
             ) {
               Icon(
@@ -425,7 +398,7 @@ fun PlayerModal(
             OutlinedButton(
               onClick = onDismiss,
               shape = RoundedCornerShape(8.dp),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               modifier = Modifier.minimumInteractiveComponentSize().testTag("player_footer_close_button"),
             ) {
               Text("Tutup", color = MaterialTheme.colorScheme.onSurface)
@@ -490,15 +463,3 @@ private fun buildEmbedHtml(embedUrl: String): String {
   """.trimIndent()
 }
 
-private fun openExternalUrl(
-  context: android.content.Context,
-  url: String,
-  onNotify: (String) -> Unit,
-) {
-  try {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-    context.startActivity(intent)
-  } catch (_: Exception) {
-    onNotify("Tidak dapat membuka tautan eksternal.")
-  }
-}

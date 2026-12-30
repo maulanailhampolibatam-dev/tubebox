@@ -224,6 +224,13 @@ class TubeBoxViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun loadSampleExamples() {
+    viewModelScope.launch {
+      repository.loadSampleExamples()
+      _toastMessages.emit("3 item contoh berhasil dimuat.")
+    }
+  }
+
   fun deleteExampleVideos() {
     viewModelScope.launch {
       repository.deleteExampleVideos()

@@ -27,55 +27,59 @@ class TubeBoxRepository(
     val existingVideos = dao.countVideos()
     val existingChannels = dao.countChannels()
     if (existingVideos == 0 && existingChannels == 0) {
-      val now = System.currentTimeMillis()
-      val chDev = dao.insertChannel(ChannelEntity(name = "Contoh · Edukasi", createdAt = now - 3000))
-      val chDesign = dao.insertChannel(ChannelEntity(name = "Contoh · Studio", createdAt = now - 2000))
-
-      dao.insertVideos(
-        listOf(
-          VideoItemEntity(
-            type = YouTubeContentType.VIDEO.storageValue,
-            videoId = "M7lc1UVf-VE",
-            listId = null,
-            title = "Contoh: Pengenalan Pemutar YouTube Terkurasi",
-            note = "Item contoh untuk mencoba pemutar bebas distraksi. Bisa langsung ditandai selesai atau dihapus.",
-            channelId = chDev,
-            tag = "Belajar",
-            originalUrl = "https://www.youtube.com/watch?v=M7lc1UVf-VE",
-            isWatched = false,
-            isExample = true,
-            createdAt = now - 1000,
-          ),
-          VideoItemEntity(
-            type = YouTubeContentType.VIDEO.storageValue,
-            videoId = "dQw4w9WgXcQ",
-            listId = null,
-            title = "Contoh: Catatan Tontonan Santai Akhir Pekan",
-            note = "Tersimpan lokal di perangkat Anda tanpa login dan tanpa pelacakan algoritma.",
-            channelId = chDesign,
-            tag = "Hiburan",
-            originalUrl = "https://youtu.be/dQw4w9WgXcQ",
-            isWatched = false,
-            isExample = true,
-            createdAt = now - 2000,
-          ),
-          VideoItemEntity(
-            type = YouTubeContentType.PLAYLIST.storageValue,
-            videoId = null,
-            listId = "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
-            title = "Contoh: Daftar Putar (Playlist) Tanpa Thumbnail",
-            note = "Contoh tampilan fallback netral untuk tautan playlist YouTube.",
-            channelId = chDev,
-            tag = "Tutorial",
-            originalUrl = "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
-            isWatched = true,
-            isExample = true,
-            createdAt = now - 3000,
-          ),
-        )
-      )
+      loadSampleExamples()
     }
     prefs.edit().putBoolean(KEY_SEEDED, true).apply()
+  }
+
+  suspend fun loadSampleExamples() {
+    val now = System.currentTimeMillis()
+    val chDev = ensureChannel("Contoh · Edukasi") ?: dao.insertChannel(ChannelEntity(name = "Contoh · Edukasi", createdAt = now - 3000))
+    val chDesign = ensureChannel("Contoh · Studio") ?: dao.insertChannel(ChannelEntity(name = "Contoh · Studio", createdAt = now - 2000))
+
+    dao.insertVideos(
+      listOf(
+        VideoItemEntity(
+          type = YouTubeContentType.VIDEO.storageValue,
+          videoId = "M7lc1UVf-VE",
+          listId = null,
+          title = "Contoh: Pengenalan Pemutar YouTube Terkurasi",
+          note = "Item contoh untuk mencoba pemutar bebas distraksi. Bisa langsung ditandai selesai atau dihapus.",
+          channelId = chDev,
+          tag = "Belajar",
+          originalUrl = "https://www.youtube.com/watch?v=M7lc1UVf-VE",
+          isWatched = false,
+          isExample = true,
+          createdAt = now - 1000,
+        ),
+        VideoItemEntity(
+          type = YouTubeContentType.VIDEO.storageValue,
+          videoId = "dQw4w9WgXcQ",
+          listId = null,
+          title = "Contoh: Catatan Tontonan Santai Akhir Pekan",
+          note = "Tersimpan lokal di perangkat Anda tanpa login dan tanpa pelacakan algoritma.",
+          channelId = chDesign,
+          tag = "Hiburan",
+          originalUrl = "https://youtu.be/dQw4w9WgXcQ",
+          isWatched = false,
+          isExample = true,
+          createdAt = now - 2000,
+        ),
+        VideoItemEntity(
+          type = YouTubeContentType.PLAYLIST.storageValue,
+          videoId = null,
+          listId = "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+          title = "Contoh: Daftar Putar (Playlist) Tanpa Thumbnail",
+          note = "Contoh tampilan fallback netral untuk tautan playlist YouTube.",
+          channelId = chDev,
+          tag = "Tutorial",
+          originalUrl = "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+          isWatched = true,
+          isExample = true,
+          createdAt = now - 3000,
+        ),
+      )
+    )
   }
 
   suspend fun ensureChannel(name: String): Long? {

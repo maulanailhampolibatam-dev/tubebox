@@ -6,7 +6,6 @@
     <string name="nav_settings">Pengaturan</string>
     <string name="action_paste_link">Tempel Link</string>
     <string name="action_close">Tutup</string>
-    <string name="action_open_youtube">Buka di YouTube</string>
     <string name="action_mark_watched">Tandai Selesai</string>
     <string name="action_mark_unwatched">Belum Ditonton</string>
     <string name="action_delete">Hapus</string>
