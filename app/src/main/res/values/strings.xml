@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">TubeBox</string>
+    <string name="app_tagline">Kurasi video tanpa distraksi</string>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_channel">Channel</string>
+    <string name="nav_settings">Pengaturan</string>
+    <string name="action_paste_link">Tempel Link</string>
+    <string name="action_close">Tutup</string>
+    <string name="action_open_youtube">Buka di YouTube</string>
+    <string name="action_mark_watched">Tandai Selesai</string>
+    <string name="action_mark_unwatched">Belum Ditonton</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_edit">Edit</string>
+    <string name="copyright_creator">Dibuat oleh Maulana Ilham · 08 228709 4835</string>
+    <string name="copyright_notice">© 2026 Maulana Ilham. Hak cipta dilindungi undang-undang.</string>
+</resources>

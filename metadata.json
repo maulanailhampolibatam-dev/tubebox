@@ -1,0 +1,6 @@
+{
+  "name": "TubeBox",
+  "description": "Pemutar dan penyaring video YouTube pribadi berbasis kurasi manual tanpa login dan tanpa API Key.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
