@@ -5,6 +5,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class ChannelSyncOutcome(
+  val channelName: String,
+  val addedCount: Int,
+  val totalFeedCount: Int,
+  val errorMessage: String? = null,
+)
+
 class TubeBoxRepository(
   private val dao: TubeBoxDao,
   context: Context,
@@ -34,8 +41,12 @@ class TubeBoxRepository(
 
   suspend fun loadSampleExamples() {
     val now = System.currentTimeMillis()
-    val chDev = ensureChannel("Contoh · Edukasi") ?: dao.insertChannel(ChannelEntity(name = "Contoh · Edukasi", createdAt = now - 3000))
-    val chDesign = ensureChannel("Contoh · Studio") ?: dao.insertChannel(ChannelEntity(name = "Contoh · Studio", createdAt = now - 2000))
+    val chDev =
+      ensureChannel("Contoh · Edukasi")
+        ?: dao.insertChannel(ChannelEntity(name = "Contoh · Edukasi", createdAt = now - 3000))
+    val chDesign =
+      ensureChannel("Contoh · Studio")
+        ?: dao.insertChannel(ChannelEntity(name = "Contoh · Studio", createdAt = now - 2000))
 
     dao.insertVideos(
       listOf(
@@ -109,6 +120,160 @@ class TubeBoxRepository(
     dao.deleteChannel(channel)
   }
 
+  /**
+   * Resolves a YouTube channel URL (/@handle, /channel/UC..., /c/..., /user/...)
+   * via its official public Atom RSS feed, creates/updates the channel locally,
+   * and imports all new videos without duplicates.
+   */
+  suspend fun importChannelFromUrl(
+    parsed: ParsedYouTubeLink,
+    customChannelName: String = "",
+    tag: String = "Belajar",
+  ): ChannelSyncOutcome {
+    return when (val result = YouTubeChannelFetcher.fetchChannel(parsed)) {
+      is ChannelFetchResult.Error ->
+        ChannelSyncOutcome(
+          channelName = customChannelName.trim(),
+          addedCount = 0,
+          totalFeedCount = 0,
+          errorMessage = result.message,
+        )
+
+      is ChannelFetchResult.Success -> {
+        val feed = result.feed
+        val finalName = customChannelName.trim().ifEmpty { feed.channelName }
+        val finalTag = tag.trim().ifEmpty { "Belajar" }
+        val now = System.currentTimeMillis()
+
+        val existingById = dao.findChannelByYoutubeId(feed.channelId)
+        val existingByName = existingById ?: dao.findChannelByName(finalName)
+
+        val channelId =
+          if (existingByName != null) {
+            dao.updateChannel(
+              existingByName.copy(
+                name = finalName,
+                youtubeChannelId = feed.channelId,
+                sourceUrl = feed.sourceUrl,
+                defaultTag = finalTag,
+                lastSyncedAt = now,
+              )
+            )
+            existingByName.id
+          } else {
+            dao.insertChannel(
+              ChannelEntity(
+                name = finalName,
+                createdAt = now,
+                youtubeChannelId = feed.channelId,
+                sourceUrl = feed.sourceUrl,
+                defaultTag = finalTag,
+                lastSyncedAt = now,
+              )
+            )
+          }
+
+        val added = insertNewVideosFromFeed(channelId = channelId, tag = finalTag, videos = feed.videos)
+        ChannelSyncOutcome(
+          channelName = finalName,
+          addedCount = added,
+          totalFeedCount = feed.videos.size,
+        )
+      }
+    }
+  }
+
+  suspend fun syncExistingChannel(channel: ChannelEntity): ChannelSyncOutcome {
+    val ytId = channel.youtubeChannelId
+    if (ytId.isNullOrBlank()) {
+      return ChannelSyncOutcome(
+        channelName = channel.name,
+        addedCount = 0,
+        totalFeedCount = 0,
+        errorMessage = "Channel ini ditambahkan manual tanpa link YouTube.",
+      )
+    }
+
+    return when (
+      val result =
+        YouTubeChannelFetcher.fetchByChannelId(
+          channelId = ytId,
+          sourceUrl = channel.sourceUrl ?: "https://www.youtube.com/channel/$ytId",
+          fallbackName = channel.name,
+        )
+    ) {
+      is ChannelFetchResult.Error ->
+        ChannelSyncOutcome(
+          channelName = channel.name,
+          addedCount = 0,
+          totalFeedCount = 0,
+          errorMessage = result.message,
+        )
+
+      is ChannelFetchResult.Success -> {
+        dao.updateChannel(channel.copy(lastSyncedAt = System.currentTimeMillis()))
+        val added =
+          insertNewVideosFromFeed(
+            channelId = channel.id,
+            tag = channel.defaultTag.ifBlank { "Belajar" },
+            videos = result.feed.videos,
+          )
+        ChannelSyncOutcome(
+          channelName = channel.name,
+          addedCount = added,
+          totalFeedCount = result.feed.videos.size,
+        )
+      }
+    }
+  }
+
+  suspend fun syncAllLinkedChannels(): Pair<Int, Int> {
+    val linked = dao.getChannelsSnapshot().filter { !it.youtubeChannelId.isNullOrBlank() }
+    if (linked.isEmpty()) return 0 to 0
+    var totalAdded = 0
+    var syncedCount = 0
+    for (channel in linked) {
+      val outcome = syncExistingChannel(channel)
+      if (outcome.errorMessage == null) {
+        syncedCount++
+        totalAdded += outcome.addedCount
+      }
+    }
+    return syncedCount to totalAdded
+  }
+
+  private suspend fun insertNewVideosFromFeed(
+    channelId: Long,
+    tag: String,
+    videos: List<FetchedChannelVideo>,
+  ): Int {
+    val existingIds = dao.getAllVideoIds().toHashSet()
+    val toInsert =
+      videos
+        .filter { !existingIds.contains(it.videoId) }
+        .map { video ->
+          VideoItemEntity(
+            type =
+              if (video.isShort) YouTubeContentType.SHORT.storageValue
+              else YouTubeContentType.VIDEO.storageValue,
+            videoId = video.videoId,
+            listId = null,
+            title = video.title,
+            note = "",
+            channelId = channelId,
+            tag = tag,
+            originalUrl = video.url,
+            isWatched = false,
+            isExample = false,
+            createdAt = video.publishedAt,
+          )
+        }
+    if (toInsert.isNotEmpty()) {
+      dao.insertVideos(toInsert)
+    }
+    return toInsert.size
+  }
+
   suspend fun addVideo(
     parsed: ParsedYouTubeLink,
     title: String,
@@ -123,6 +288,7 @@ class TubeBoxRepository(
           YouTubeContentType.PLAYLIST -> "Playlist YouTube (${parsed.listId?.take(8).orEmpty()})"
           YouTubeContentType.SHORT -> "YouTube Short (${parsed.videoId.orEmpty()})"
           YouTubeContentType.VIDEO -> "Video YouTube (${parsed.videoId.orEmpty()})"
+          YouTubeContentType.CHANNEL -> "Channel YouTube"
         }
       }
     val finalTag = tag.trim().ifEmpty { "Belajar" }
@@ -152,28 +318,33 @@ class TubeBoxRepository(
     val finalTag = tag.trim().ifEmpty { "Belajar" }
     val now = System.currentTimeMillis()
     val entities =
-      links.mapIndexed { index, parsed ->
-        val defaultTitle =
-          when (parsed.type) {
-            YouTubeContentType.PLAYLIST -> "Playlist (${parsed.listId?.take(8).orEmpty()})"
-            YouTubeContentType.SHORT -> "Short (${parsed.videoId.orEmpty()})"
-            YouTubeContentType.VIDEO -> "Video (${parsed.videoId.orEmpty()})"
-          }
-        VideoItemEntity(
-          type = parsed.type.storageValue,
-          videoId = parsed.videoId,
-          listId = parsed.listId,
-          title = defaultTitle,
-          note = "",
-          channelId = channelId,
-          tag = finalTag,
-          originalUrl = parsed.normalizedUrl,
-          isWatched = false,
-          isExample = false,
-          createdAt = now - index, // preserve pasted order
-        )
-      }
-    dao.insertVideos(entities)
+      links
+        .filter { it.type != YouTubeContentType.CHANNEL }
+        .mapIndexed { index, parsed ->
+          val defaultTitle =
+            when (parsed.type) {
+              YouTubeContentType.PLAYLIST -> "Playlist (${parsed.listId?.take(8).orEmpty()})"
+              YouTubeContentType.SHORT -> "Short (${parsed.videoId.orEmpty()})"
+              YouTubeContentType.VIDEO -> "Video (${parsed.videoId.orEmpty()})"
+              YouTubeContentType.CHANNEL -> "Channel"
+            }
+          VideoItemEntity(
+            type = parsed.type.storageValue,
+            videoId = parsed.videoId,
+            listId = parsed.listId,
+            title = defaultTitle,
+            note = "",
+            channelId = channelId,
+            tag = finalTag,
+            originalUrl = parsed.normalizedUrl,
+            isWatched = false,
+            isExample = false,
+            createdAt = now - index,
+          )
+        }
+    if (entities.isNotEmpty()) {
+      dao.insertVideos(entities)
+    }
     return entities.size
   }
 
@@ -221,7 +392,31 @@ class TubeBoxRepository(
           dao.clearVideos()
           dao.clearChannels()
         }
-        decoded.channelNames.forEach { ensureChannel(it) }
+        decoded.channels.forEach { ch ->
+          val existing =
+            ch.youtubeChannelId?.let { dao.findChannelByYoutubeId(it) }
+              ?: dao.findChannelByName(ch.name)
+          if (existing == null) {
+            dao.insertChannel(
+              ChannelEntity(
+                name = ch.name,
+                youtubeChannelId = ch.youtubeChannelId,
+                sourceUrl = ch.sourceUrl,
+                defaultTag = ch.defaultTag,
+                lastSyncedAt = ch.lastSyncedAt,
+              )
+            )
+          } else if (existing.youtubeChannelId == null && ch.youtubeChannelId != null) {
+            dao.updateChannel(
+              existing.copy(
+                youtubeChannelId = ch.youtubeChannelId,
+                sourceUrl = ch.sourceUrl,
+                defaultTag = ch.defaultTag,
+                lastSyncedAt = ch.lastSyncedAt,
+              )
+            )
+          }
+        }
         val toInsert =
           decoded.items.map { item ->
             val chId = if (item.channelName.isNotBlank()) ensureChannel(item.channelName) else null

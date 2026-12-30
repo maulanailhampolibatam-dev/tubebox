@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +29,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ChannelWithCount
 import com.example.data.ParsedYouTubeLink
+import com.example.data.YouTubeContentType
 import com.example.data.YouTubeParseResult
 import com.example.data.YouTubeParser
 
@@ -64,9 +66,11 @@ import com.example.data.YouTubeParser
 fun AddLinkModal(
   channels: List<ChannelWithCount>,
   availableTags: List<String>,
+  isSyncing: Boolean,
   initialUrl: String = "",
+  onAddChannelUrl: (ParsedYouTubeLink, String, String, (Boolean, String?) -> Unit) -> Unit,
   onAddSingle: (ParsedYouTubeLink, String, String, String, String) -> Unit,
-  onAddBatch: (List<ParsedYouTubeLink>, String, String) -> Unit,
+  onAddBatch: (List<ParsedYouTubeLink>, String, String, (Boolean, String?) -> Unit) -> Unit,
   onNotify: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -77,16 +81,20 @@ fun AddLinkModal(
   var title by remember { mutableStateOf("") }
   var note by remember { mutableStateOf("") }
   var batchText by remember { mutableStateOf("") }
-  var channelName by remember {
-    mutableStateOf(channels.firstOrNull()?.channel?.name.orEmpty())
-  }
+  var channelName by remember { mutableStateOf("") }
   var tag by remember { mutableStateOf(availableTags.firstOrNull() ?: "Belajar") }
   var submittedOnce by remember { mutableStateOf(false) }
+  var fetchError by remember { mutableStateOf<String?>(null) }
 
   val singleParseResult =
     remember(singleUrl) {
-      if (singleUrl.isBlank()) null else YouTubeParser.parse(YouTubeParser.extractUrlFromText(singleUrl))
+      if (singleUrl.isBlank()) null
+      else YouTubeParser.parse(YouTubeParser.extractUrlFromText(singleUrl))
     }
+
+  val isSingleChannel =
+    singleParseResult is YouTubeParseResult.Success &&
+      singleParseResult.link.type == YouTubeContentType.CHANNEL
 
   val batchParsed =
     remember(batchText) {
@@ -102,8 +110,11 @@ fun AddLinkModal(
       Triple(lines.size, valid, invalidCount)
     }
 
+  val hasChannelInBatch =
+    batchParsed.second.any { it.type == YouTubeContentType.CHANNEL }
+
   Dialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { if (!isSyncing) onDismiss() },
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
     Surface(
@@ -119,17 +130,20 @@ fun AddLinkModal(
       Column(modifier = Modifier.fillMaxWidth()) {
         // Header
         Row(
-          modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = "Tambah Tautan YouTube",
+            text = "Tambah Channel / Tautan",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
           )
           IconButton(
             onClick = onDismiss,
+            enabled = !isSyncing,
             modifier = Modifier.testTag("add_modal_close_button"),
           ) {
             Icon(
@@ -153,8 +167,11 @@ fun AddLinkModal(
             label = "Satu Link",
             selected = activeMode == 0,
             onClick = {
-              activeMode = 0
-              submittedOnce = false
+              if (!isSyncing) {
+                activeMode = 0
+                submittedOnce = false
+                fetchError = null
+              }
             },
             modifier = Modifier.weight(1f).testTag("mode_single_link_tab"),
           )
@@ -162,8 +179,11 @@ fun AddLinkModal(
             label = "Banyak Link",
             selected = activeMode == 1,
             onClick = {
-              activeMode = 1
-              submittedOnce = false
+              if (!isSyncing) {
+                activeMode = 1
+                submittedOnce = false
+                fetchError = null
+              }
             },
             modifier = Modifier.weight(1f).testTag("mode_batch_link_tab"),
           )
@@ -188,15 +208,17 @@ fun AddLinkModal(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text(
-                text = "URL YouTube",
+                text = "Link Channel / Video / Playlist",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
               )
               OutlinedButton(
+                enabled = !isSyncing,
                 onClick = {
+                  fetchError = null
                   val text = readClipboardText(context)
                   if (text.isNullOrBlank()) {
-                    onNotify("Clipboard emulator kosong. Gunakan chip Isi Contoh di bawah.")
+                    onNotify("Clipboard kosong. Ketik @handle atau tempel link channel.")
                   } else {
                     singleUrl = YouTubeParser.extractUrlFromText(text)
                     onNotify("Tautan ditempel dari clipboard.")
@@ -218,18 +240,23 @@ fun AddLinkModal(
 
             OutlinedTextField(
               value = singleUrl,
-              onValueChange = { singleUrl = it },
-              placeholder = { Text("https://youtu.be/... atau watch?v=...") },
+              onValueChange = {
+                singleUrl = it
+                fetchError = null
+              },
+              enabled = !isSyncing,
+              placeholder = { Text("https://youtube.com/@namachannel atau watch?v=...") },
               singleLine = true,
               isError =
                 (singleParseResult is YouTubeParseResult.Error) ||
-                  (submittedOnce && singleUrl.isBlank()),
+                  (submittedOnce && singleUrl.isBlank()) ||
+                  fetchError != null,
               colors = editorialTextFieldColors(),
               shape = RoundedCornerShape(8.dp),
               modifier = Modifier.fillMaxWidth().testTag("single_url_input"),
             )
 
-            // Quick-fill test URL chips (handy when testing in emulator without clipboard sync)
+            // Quick-fill test chips
             Row(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -241,28 +268,31 @@ fun AddLinkModal(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               MiniSelectChip(
+                label = "Channel @YouTube",
+                selected = false,
+                onClick = {
+                  fetchError = null
+                  singleUrl = "https://www.youtube.com/@YouTube"
+                  channelName = ""
+                },
+              )
+              MiniSelectChip(
                 label = "Contoh Video",
                 selected = false,
                 onClick = {
+                  fetchError = null
                   singleUrl = "https://www.youtube.com/watch?v=M7lc1UVf-VE"
                   if (title.isBlank()) title = "Contoh: Video Demo Terkurasi"
                   if (channelName.isBlank()) channelName = "Contoh · Edukasi"
                 },
               )
               MiniSelectChip(
-                label = "Contoh youtu.be",
-                selected = false,
-                onClick = {
-                  singleUrl = "https://youtu.be/dQw4w9WgXcQ"
-                  if (title.isBlank()) title = "Contoh: Tautan Singkat"
-                  if (channelName.isBlank()) channelName = "Contoh · Studio"
-                },
-              )
-              MiniSelectChip(
                 label = "Contoh Playlist",
                 selected = false,
                 onClick = {
-                  singleUrl = "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
+                  fetchError = null
+                  singleUrl =
+                    "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
                   if (title.isBlank()) title = "Contoh: Daftar Putar Pilihan"
                   if (channelName.isBlank()) channelName = "Contoh · Edukasi"
                 },
@@ -272,6 +302,12 @@ fun AddLinkModal(
             // Inline parse feedback
             when (singleParseResult) {
               is YouTubeParseResult.Success -> {
+                val bannerText =
+                  if (singleParseResult.link.type == YouTubeContentType.CHANNEL) {
+                    "Channel dikenali (${singleParseResult.link.displayIdSummary}) · semua video terbaru akan dimuat otomatis."
+                  } else {
+                    "${singleParseResult.link.type.label} dikenali · ${singleParseResult.link.displayIdSummary}"
+                  }
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
@@ -288,46 +324,27 @@ fun AddLinkModal(
                   )
                   Spacer(modifier = Modifier.width(8.dp))
                   Text(
-                    text =
-                      "${singleParseResult.link.type.label} dikenali · ${singleParseResult.link.displayIdSummary}",
+                    text = bannerText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                   )
                 }
               }
+
               is YouTubeParseResult.Error -> {
-                Row(
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .clip(RoundedCornerShape(8.dp))
-                      .background(MaterialTheme.colorScheme.errorContainer)
-                      .padding(horizontal = 12.dp, vertical = 8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Icon(
-                    imageVector = Icons.Outlined.ErrorOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp),
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text = singleParseResult.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                  )
-                }
+                InlineErrorBox(singleParseResult.message)
               }
+
               null -> {
                 if (submittedOnce) {
                   Text(
-                    text = "Masukkan URL YouTube yang valid.",
+                    text = "Masukkan link channel, video, atau playlist YouTube.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                   )
                 } else {
                   Text(
-                    text = "Mendukung watch?v=, youtu.be/, shorts/, dan playlist?list=",
+                    text = "Cukup tempel link channel (contoh: youtube.com/@nama atau /channel/UC...) untuk memuat semua videonya otomatis.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -335,28 +352,35 @@ fun AddLinkModal(
               }
             }
 
-            OutlinedTextField(
-              value = title,
-              onValueChange = { title = it },
-              label = { Text("Judul (opsional)") },
-              placeholder = { Text("Misal: Dasar Tipografi Editorial") },
-              singleLine = true,
-              colors = editorialTextFieldColors(),
-              shape = RoundedCornerShape(8.dp),
-              modifier = Modifier.fillMaxWidth().testTag("single_title_input"),
-            )
+            fetchError?.let { InlineErrorBox(it) }
 
-            OutlinedTextField(
-              value = note,
-              onValueChange = { note = it },
-              label = { Text("Catatan pribadi (opsional)") },
-              placeholder = { Text("Kenapa ingin menonton video ini?") },
-              minLines = 2,
-              maxLines = 3,
-              colors = editorialTextFieldColors(),
-              shape = RoundedCornerShape(8.dp),
-              modifier = Modifier.fillMaxWidth().testTag("single_note_input"),
-            )
+            // Title and Note fields only needed for single Video/Short/Playlist
+            if (!isSingleChannel) {
+              OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                enabled = !isSyncing,
+                label = { Text("Judul (opsional)") },
+                placeholder = { Text("Misal: Dasar Tipografi Editorial") },
+                singleLine = true,
+                colors = editorialTextFieldColors(),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().testTag("single_title_input"),
+              )
+
+              OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                enabled = !isSyncing,
+                label = { Text("Catatan pribadi (opsional)") },
+                placeholder = { Text("Kenapa ingin menonton video ini?") },
+                minLines = 2,
+                maxLines = 3,
+                colors = editorialTextFieldColors(),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().testTag("single_note_input"),
+              )
+            }
           } else {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -364,12 +388,13 @@ fun AddLinkModal(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text(
-                text = "Daftar URL (1 per baris)",
+                text = "Daftar Link (1 per baris)",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
+                  enabled = !isSyncing,
                   onClick = {
                     val samples =
                       "https://www.youtube.com/watch?v=M7lc1UVf-VE\n" +
@@ -380,16 +405,18 @@ fun AddLinkModal(
                   },
                   shape = RoundedCornerShape(8.dp),
                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                  modifier = Modifier.minimumInteractiveComponentSize().testTag("batch_fill_samples_button"),
+                  modifier =
+                    Modifier.minimumInteractiveComponentSize().testTag("batch_fill_samples_button"),
                 ) {
                   Text("Isi Contoh", style = MaterialTheme.typography.labelMedium)
                 }
 
                 OutlinedButton(
+                  enabled = !isSyncing,
                   onClick = {
                     val text = readClipboardText(context)
                     if (text.isNullOrBlank()) {
-                      onNotify("Clipboard emulator kosong. Gunakan tombol Isi Contoh.")
+                      onNotify("Clipboard kosong. Gunakan tombol Isi Contoh atau ketik URL.")
                     } else {
                       batchText = if (batchText.isBlank()) text else "$batchText\n$text"
                       onNotify("Teks ditempel dari clipboard.")
@@ -412,9 +439,13 @@ fun AddLinkModal(
 
             OutlinedTextField(
               value = batchText,
-              onValueChange = { batchText = it },
+              onValueChange = {
+                batchText = it
+                fetchError = null
+              },
+              enabled = !isSyncing,
               placeholder = {
-                Text("https://youtu.be/VIDEO_ID_1\nhttps://www.youtube.com/watch?v=VIDEO_ID_2")
+                Text("https://youtube.com/@channel1\nhttps://youtube.com/@channel2")
               },
               minLines = 5,
               maxLines = 8,
@@ -425,31 +456,53 @@ fun AddLinkModal(
 
             val (totalLines, validLinks, invalidLines) = batchParsed
             if (totalLines > 0) {
+              val chCount = validLinks.count { it.type == YouTubeContentType.CHANNEL }
+              val mediaCount = validLinks.size - chCount
+              val summary = buildString {
+                if (chCount > 0) append("$chCount channel")
+                if (chCount > 0 && mediaCount > 0) append(" & ")
+                if (mediaCount > 0) append("$mediaCount video/playlist")
+                if (validLinks.isEmpty()) append("0 link valid")
+                else append(" siap dimuat.")
+                if (invalidLines > 0) append(" ($invalidLines dilewati)")
+              }
               Text(
-                text =
-                  if (invalidLines == 0) "${validLinks.size} tautan valid siap ditambahkan."
-                  else "${validLinks.size} valid · $invalidLines baris dilewati (tidak dikenali).",
+                text = summary,
                 style = MaterialTheme.typography.bodySmall,
                 color =
                   if (validLinks.isNotEmpty()) MaterialTheme.colorScheme.tertiary
                   else MaterialTheme.colorScheme.error,
               )
             }
+
+            fetchError?.let { InlineErrorBox(it) }
           }
 
-          // Channel selector / input
+          // Channel name field
           OutlinedTextField(
             value = channelName,
             onValueChange = { channelName = it },
-            label = { Text("Nama Channel") },
-            placeholder = { Text("Pilih di bawah atau ketik nama baru") },
+            enabled = !isSyncing,
+            label = {
+              Text(
+                if (isSingleChannel || hasChannelInBatch)
+                  "Nama Channel (opsional, otomatis dari YouTube)"
+                else "Nama Channel"
+              )
+            },
+            placeholder = {
+              Text(
+                if (isSingleChannel || hasChannelInBatch) "Kosongkan agar pakai nama asli channel"
+                else "Pilih di bawah atau ketik nama baru"
+              )
+            },
             singleLine = true,
             colors = editorialTextFieldColors(),
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier.fillMaxWidth().testTag("channel_name_input"),
           )
 
-          if (channels.isNotEmpty()) {
+          if (channels.isNotEmpty() && !isSingleChannel) {
             Row(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -469,6 +522,7 @@ fun AddLinkModal(
           OutlinedTextField(
             value = tag,
             onValueChange = { tag = it },
+            enabled = !isSyncing,
             label = { Text("Tag / Kategori") },
             singleLine = true,
             colors = editorialTextFieldColors(),
@@ -500,27 +554,37 @@ fun AddLinkModal(
         ) {
           OutlinedButton(
             onClick = onDismiss,
+            enabled = !isSyncing,
             shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier.minimumInteractiveComponentSize(),
           ) {
             Text("Batal", color = MaterialTheme.colorScheme.onSurface)
           }
           Spacer(modifier = Modifier.width(10.dp))
           Button(
+            enabled = !isSyncing,
             onClick = {
               submittedOnce = true
+              fetchError = null
               if (activeMode == 0) {
                 val res = singleParseResult
                 if (res is YouTubeParseResult.Success) {
-                  onAddSingle(res.link, title, note, channelName, tag)
-                  onDismiss()
+                  if (res.link.type == YouTubeContentType.CHANNEL) {
+                    onAddChannelUrl(res.link, channelName, tag) { ok, err ->
+                      if (ok) onDismiss() else fetchError = err
+                    }
+                  } else {
+                    onAddSingle(res.link, title, note, channelName, tag)
+                    onDismiss()
+                  }
                 }
               } else {
                 val valid = batchParsed.second
                 if (valid.isNotEmpty()) {
-                  onAddBatch(valid, channelName, tag)
-                  onDismiss()
+                  onAddBatch(valid, channelName, tag) { ok, err ->
+                    if (ok) onDismiss() else fetchError = err
+                  }
                 } else {
                   onNotify("Tidak ada tautan YouTube valid untuk ditambahkan.")
                 }
@@ -534,17 +598,56 @@ fun AddLinkModal(
               ),
             modifier = Modifier.minimumInteractiveComponentSize().testTag("save_link_button"),
           ) {
-            val count = batchParsed.second.size
-            Text(
-              text =
-                if (activeMode == 0) "Simpan"
-                else if (count > 0) "Simpan ($count)"
-                else "Simpan Semua"
-            )
+            if (isSyncing) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Memuat...")
+            } else {
+              val count = batchParsed.second.size
+              Text(
+                text =
+                  when {
+                    activeMode == 0 && isSingleChannel -> "Muat Video Channel"
+                    activeMode == 0 -> "Simpan"
+                    count > 0 && hasChannelInBatch -> "Muat ($count)"
+                    count > 0 -> "Simpan ($count)"
+                    else -> "Simpan Semua"
+                  }
+              )
+            }
           }
         }
       }
     }
+  }
+}
+
+@Composable
+private fun InlineErrorBox(message: String) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(8.dp))
+        .background(MaterialTheme.colorScheme.errorContainer)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+      imageVector = Icons.Outlined.ErrorOutline,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.error,
+      modifier = Modifier.size(18.dp),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = message,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onErrorContainer,
+    )
   }
 }
 

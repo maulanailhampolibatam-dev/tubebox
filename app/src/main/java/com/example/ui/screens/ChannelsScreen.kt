@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,18 +24,22 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,38 +55,95 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ChannelEntity
 import com.example.data.ChannelWithCount
+import com.example.data.ParsedYouTubeLink
+import com.example.data.YouTubeContentType
+import com.example.data.YouTubeParseResult
+import com.example.data.YouTubeParser
 import com.example.ui.modals.editorialTextFieldColors
 
 @Composable
 fun ChannelsScreen(
   channels: List<ChannelWithCount>,
+  isSyncing: Boolean,
+  syncingChannelId: Long?,
+  hasLinkedChannels: Boolean,
   onAddChannel: (String) -> Unit,
+  onImportChannelUrl: (ParsedYouTubeLink, String, String, (Boolean, String?) -> Unit) -> Unit,
+  onSyncChannel: (ChannelEntity) -> Unit,
+  onSyncAllChannels: () -> Unit,
   onRenameChannel: (ChannelEntity, String) -> Unit,
   onDeleteChannel: (ChannelEntity, Boolean) -> Unit,
   onOpenChannelInHome: (Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var newChannelName by remember { mutableStateOf("") }
+  var channelInput by remember { mutableStateOf("") }
   var editingChannel by remember { mutableStateOf<ChannelEntity?>(null) }
   var deletingChannel by remember { mutableStateOf<ChannelWithCount?>(null) }
+
+  val parsedInput =
+    remember(channelInput) {
+      if (channelInput.isBlank()) null
+      else YouTubeParser.parse(YouTubeParser.extractUrlFromText(channelInput))
+    }
+  val isChannelLink =
+    parsedInput is YouTubeParseResult.Success &&
+      parsedInput.link.type == YouTubeContentType.CHANNEL
 
   Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Column(
       modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).align(Alignment.TopCenter)
     ) {
-      Column(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = "Channel",
-          style = MaterialTheme.typography.headlineSmall,
-          color = MaterialTheme.colorScheme.onBackground,
-        )
-        Text(
-          text = "Kelompokkan tontonan berdasarkan sumber favorit",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Channel",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Text(
+            text = "Tempel link channel untuk memuat semua videonya otomatis",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+
+        if (hasLinkedChannels) {
+          OutlinedButton(
+            enabled = !isSyncing,
+            onClick = onSyncAllChannels,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("sync_all_channels_button"),
+          ) {
+            if (isSyncing && syncingChannelId == null) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Outlined.Sync,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Perbarui",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
       }
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
@@ -93,7 +153,7 @@ fun ChannelsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        // Add new channel card
+        // Add new channel by YouTube link OR manual name
         item(key = "add_channel_card") {
           Surface(
             shape = RoundedCornerShape(10.dp),
@@ -103,7 +163,7 @@ fun ChannelsScreen(
           ) {
             Column(modifier = Modifier.padding(14.dp)) {
               Text(
-                text = "Tambah Channel Baru",
+                text = "Tambah Channel YouTube",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
               )
@@ -114,20 +174,26 @@ fun ChannelsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 OutlinedTextField(
-                  value = newChannelName,
-                  onValueChange = { newChannelName = it },
-                  placeholder = { Text("Misal: GadgetIn, Kuliah Singkat") },
+                  value = channelInput,
+                  onValueChange = { channelInput = it },
+                  enabled = !isSyncing,
+                  placeholder = { Text("https://youtube.com/@channel atau nama") },
                   singleLine = true,
                   shape = RoundedCornerShape(8.dp),
                   colors = editorialTextFieldColors(),
                   modifier = Modifier.weight(1f).testTag("new_channel_name_input"),
                 )
                 Button(
+                  enabled = !isSyncing && channelInput.isNotBlank(),
                   onClick = {
-                    val trimmed = newChannelName.trim()
-                    if (trimmed.isNotEmpty()) {
+                    val trimmed = channelInput.trim()
+                    if (isChannelLink && parsedInput is YouTubeParseResult.Success) {
+                      onImportChannelUrl(parsedInput.link, "", "Belajar") { ok, _ ->
+                        if (ok) channelInput = ""
+                      }
+                    } else if (trimmed.isNotEmpty()) {
                       onAddChannel(trimmed)
-                      newChannelName = ""
+                      channelInput = ""
                     }
                   },
                   shape = RoundedCornerShape(8.dp),
@@ -136,13 +202,35 @@ fun ChannelsScreen(
                   contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
                   modifier = Modifier.minimumInteractiveComponentSize().testTag("add_channel_button"),
                 ) {
-                  Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = "Tambah",
-                    modifier = Modifier.size(18.dp),
-                  )
+                  if (isSyncing && syncingChannelId == null) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(18.dp),
+                      strokeWidth = 2.dp,
+                      color = Color.White,
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.Outlined.Add,
+                      contentDescription = if (isChannelLink) "Muat video channel" else "Tambah channel",
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
                 }
               }
+
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text =
+                  if (isChannelLink) {
+                    "Link channel terdeteksi · ketuk + untuk memuat semua video terbarunya."
+                  } else {
+                    "Tempel link https://youtube.com/@nama atau ketik @nama untuk tarik video otomatis."
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color =
+                  if (isChannelLink) MaterialTheme.colorScheme.tertiary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
           }
         }
@@ -173,7 +261,7 @@ fun ChannelsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = "Tambahkan nama channel di atas atau saat menempel tautan.",
+                  text = "Tempel link channel YouTube di atas agar seluruh videonya langsung muncul di Beranda.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -182,6 +270,9 @@ fun ChannelsScreen(
           }
         } else {
           items(items = channels, key = { it.channel.id }) { item ->
+            val isLinked = !item.channel.youtubeChannelId.isNullOrBlank()
+            val isThisSyncing = syncingChannelId == item.channel.id
+
             Surface(
               shape = RoundedCornerShape(10.dp),
               color = MaterialTheme.colorScheme.surface,
@@ -193,7 +284,9 @@ fun ChannelsScreen(
                   .testTag("channel_row_${item.channel.id}"),
             ) {
               Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Box(
@@ -222,11 +315,38 @@ fun ChannelsScreen(
                     overflow = TextOverflow.Ellipsis,
                   )
                   Text(
-                    text =
-                      "${item.totalCount} item · ${item.unwatchedCount} belum ditonton",
+                    text = buildString {
+                      append("${item.totalCount} video · ${item.unwatchedCount} belum ditonton")
+                      if (isLinked) append(" · RSS")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
+                }
+
+                if (isLinked) {
+                  IconButton(
+                    enabled = !isSyncing,
+                    onClick = { onSyncChannel(item.channel) },
+                    modifier = Modifier.testTag("sync_channel_${item.channel.id}"),
+                  ) {
+                    if (isThisSyncing) {
+                      CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                    } else {
+                      Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = "Perbarui video channel",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                      )
+                    }
+                  }
                 }
 
                 IconButton(
@@ -301,7 +421,7 @@ fun ChannelsScreen(
     )
   }
 
-  // Delete channel dialog with option to also remove items inside
+  // Delete channel dialog
   deletingChannel?.let { target ->
     var deleteItems by remember(target.channel.id) { mutableStateOf(false) }
     AlertDialog(

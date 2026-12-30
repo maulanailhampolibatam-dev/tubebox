@@ -3,14 +3,9 @@ package com.example.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class BackupPayload(
-  val channels: List<ChannelEntity>,
-  val items: List<VideoItemEntity>,
-)
-
 object TubeBoxJsonBackup {
   private const val FORMAT_NAME = "tubebox-backup"
-  private const val FORMAT_VERSION = 1
+  private const val FORMAT_VERSION = 2
 
   fun encode(channels: List<ChannelEntity>, items: List<VideoItemEntity>): String {
     val root = JSONObject()
@@ -27,6 +22,10 @@ object TubeBoxJsonBackup {
           put("id", channel.id)
           put("name", channel.name)
           put("createdAt", channel.createdAt)
+          put("youtubeChannelId", channel.youtubeChannelId ?: JSONObject.NULL)
+          put("sourceUrl", channel.sourceUrl ?: JSONObject.NULL)
+          put("defaultTag", channel.defaultTag)
+          put("lastSyncedAt", channel.lastSyncedAt)
         }
       )
     }
@@ -55,11 +54,19 @@ object TubeBoxJsonBackup {
   }
 
   sealed class DecodeResult {
-    data class Success(val channelNames: List<String>, val items: List<ImportedItem>) :
+    data class Success(val channels: List<ImportedChannel>, val items: List<ImportedItem>) :
       DecodeResult()
 
     data class Error(val message: String) : DecodeResult()
   }
+
+  data class ImportedChannel(
+    val name: String,
+    val youtubeChannelId: String? = null,
+    val sourceUrl: String? = null,
+    val defaultTag: String = "Belajar",
+    val lastSyncedAt: Long = 0L,
+  )
 
   data class ImportedItem(
     val type: String,
@@ -83,7 +90,7 @@ object TubeBoxJsonBackup {
 
     return try {
       val root = JSONObject(trimmed)
-      val channelNames = mutableListOf<String>()
+      val importedChannels = mutableListOf<ImportedChannel>()
       val oldChannelIdToName = mutableMapOf<Long, String>()
 
       val channelsArr = root.optJSONArray("channels")
@@ -92,7 +99,17 @@ object TubeBoxJsonBackup {
           val obj = channelsArr.optJSONObject(i) ?: continue
           val name = obj.optString("name", "").trim()
           if (name.isNotEmpty()) {
-            channelNames.add(name)
+            importedChannels.add(
+              ImportedChannel(
+                name = name,
+                youtubeChannelId =
+                  obj.optString("youtubeChannelId", "").takeIf { it.isNotBlank() && it != "null" },
+                sourceUrl =
+                  obj.optString("sourceUrl", "").takeIf { it.isNotBlank() && it != "null" },
+                defaultTag = obj.optString("defaultTag", "Belajar").trim().ifEmpty { "Belajar" },
+                lastSyncedAt = obj.optLong("lastSyncedAt", 0L),
+              )
+            )
             val oldId = obj.optLong("id", -1L)
             if (oldId >= 0) oldChannelIdToName[oldId] = name
           }
@@ -152,10 +169,10 @@ object TubeBoxJsonBackup {
         )
       }
 
-      if (items.isEmpty() && channelNames.isEmpty()) {
+      if (items.isEmpty() && importedChannels.isEmpty()) {
         DecodeResult.Error("Tidak ada data valid yang ditemukan di JSON tersebut.")
       } else {
-        DecodeResult.Success(channelNames = channelNames, items = items)
+        DecodeResult.Success(channels = importedChannels, items = items)
       }
     } catch (_: Exception) {
       DecodeResult.Error("JSON tidak valid. Periksa kembali format teks atau file Anda.")

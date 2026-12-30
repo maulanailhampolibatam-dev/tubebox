@@ -31,9 +31,11 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FilterListOff
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +68,7 @@ import com.example.ui.theme.ExampleBadgeText
 fun HomeScreen(
   state: TubeBoxUiState,
   onOpenAddModal: () -> Unit,
+  onSyncAllChannels: () -> Unit,
   onSearchChange: (String) -> Unit,
   onSelectChannel: (Long?) -> Unit,
   onSelectTag: (String?) -> Unit,
@@ -109,28 +112,53 @@ fun HomeScreen(
             }
           }
 
-          Button(
-            onClick = onOpenAddModal,
-            shape = RoundedCornerShape(8.dp),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = Color.White,
-              ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("header_add_link_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.Add,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "Tempel Link",
-              style = MaterialTheme.typography.labelLarge,
-              maxLines = 1,
-            )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            if (state.hasLinkedChannels) {
+              IconButton(
+                enabled = !state.isSyncing,
+                onClick = onSyncAllChannels,
+                modifier = Modifier.testTag("home_sync_all_button"),
+              ) {
+                if (state.isSyncing && state.syncingChannelId == null) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                } else {
+                  Icon(
+                    imageVector = Icons.Outlined.Sync,
+                    contentDescription = "Perbarui video dari semua channel",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(21.dp),
+                  )
+                }
+              }
+            }
+
+            Button(
+              onClick = onOpenAddModal,
+              shape = RoundedCornerShape(8.dp),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.colorScheme.primary,
+                  contentColor = Color.White,
+                ),
+              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("header_add_link_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Add,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "Tempel Link",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+              )
+            }
           }
         }
       }
@@ -147,7 +175,13 @@ fun HomeScreen(
           OutlinedTextField(
             value = state.searchQuery,
             onValueChange = onSearchChange,
-            placeholder = { Text("Cari judul, catatan, channel, atau tag...") },
+            placeholder = {
+              Text(
+                text = "Cari judul, channel, atau tag...",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            },
             leadingIcon = {
               Icon(
                 imageVector = Icons.Outlined.Search,

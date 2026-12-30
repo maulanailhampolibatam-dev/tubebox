@@ -220,16 +220,22 @@ fun TubeBoxApp(viewModel: TubeBoxViewModel) {
     }
   }
 
-  // Quick Add / Batch Import modal
+  // Quick Add / Channel Auto-Import / Batch modal
   if (showAddModal) {
     AddLinkModal(
       channels = state.channels,
       availableTags = state.availableTags,
+      isSyncing = state.isSyncing,
       initialUrl = initialAddUrl,
+      onAddChannelUrl = { parsed, customName, tag, onDone ->
+        viewModel.importChannelFromUrl(parsed, customName, tag, onDone)
+      },
       onAddSingle = { parsed, title, note, chName, tag ->
         viewModel.addSingleVideo(parsed, title, note, chName, tag)
       },
-      onAddBatch = { links, chName, tag -> viewModel.addBatchVideos(links, chName, tag) },
+      onAddBatch = { links, chName, tag, onDone ->
+        viewModel.addBatchLinks(links, chName, tag, onDone)
+      },
       onNotify = { viewModel.notifyMessage(it) },
       onDismiss = {
         showAddModal = false
@@ -287,6 +293,7 @@ private fun TabContent(
       HomeScreen(
         state = state,
         onOpenAddModal = onOpenAddModal,
+        onSyncAllChannels = viewModel::syncAllChannels,
         onSearchChange = viewModel::setSearchQuery,
         onSelectChannel = viewModel::selectChannelFilter,
         onSelectTag = viewModel::selectTagFilter,
@@ -301,7 +308,13 @@ private fun TabContent(
     AppTab.CHANNELS ->
       ChannelsScreen(
         channels = state.channels,
+        isSyncing = state.isSyncing,
+        syncingChannelId = state.syncingChannelId,
+        hasLinkedChannels = state.hasLinkedChannels,
         onAddChannel = viewModel::addChannel,
+        onImportChannelUrl = viewModel::importChannelFromUrl,
+        onSyncChannel = viewModel::syncChannel,
+        onSyncAllChannels = viewModel::syncAllChannels,
         onRenameChannel = viewModel::renameChannel,
         onDeleteChannel = viewModel::deleteChannel,
         onOpenChannelInHome = onOpenChannelInHome,

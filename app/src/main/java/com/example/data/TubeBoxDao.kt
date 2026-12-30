@@ -19,6 +19,15 @@ interface TubeBoxDao {
   @Query("SELECT * FROM channels WHERE LOWER(TRIM(name)) = LOWER(TRIM(:name)) LIMIT 1")
   suspend fun findChannelByName(name: String): ChannelEntity?
 
+  @Query("SELECT * FROM channels WHERE youtubeChannelId = :youtubeChannelId LIMIT 1")
+  suspend fun findChannelByYoutubeId(youtubeChannelId: String): ChannelEntity?
+
+  @Query("SELECT videoId FROM video_items WHERE channelId = :channelId AND videoId IS NOT NULL")
+  suspend fun getVideoIdsForChannel(channelId: Long): List<String>
+
+  @Query("SELECT videoId FROM video_items WHERE videoId IS NOT NULL")
+  suspend fun getAllVideoIds(): List<String>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertChannel(channel: ChannelEntity): Long
 

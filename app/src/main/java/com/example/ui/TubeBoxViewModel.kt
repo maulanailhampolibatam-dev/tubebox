@@ -11,6 +11,7 @@ import com.example.data.TubeBoxDatabase
 import com.example.data.TubeBoxRepository
 import com.example.data.VideoItemDisplay
 import com.example.data.VideoItemEntity
+import com.example.data.YouTubeContentType
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +40,9 @@ data class TubeBoxUiState(
   val unwatchedCount: Int = 0,
   val watchedCount: Int = 0,
   val exampleCount: Int = 0,
+  val hasLinkedChannels: Boolean = false,
+  val isSyncing: Boolean = false,
+  val syncingChannelId: Long? = null,
 )
 
 class TubeBoxViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,6 +51,8 @@ class TubeBoxViewModel(application: Application) : AndroidViewModel(application)
   private val selectedChannelId = MutableStateFlow<Long?>(null)
   private val selectedTag = MutableStateFlow<String?>(null)
   private val searchQuery = MutableStateFlow("")
+  private val isSyncing = MutableStateFlow(false)
+  private val syncingChannelId = MutableStateFlow<Long?>(null)
 
   private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
   val toastMessages = _toastMessages.asSharedFlow()
@@ -64,13 +70,18 @@ class TubeBoxViewModel(application: Application) : AndroidViewModel(application)
     Triple(ch, tag, q)
   }
 
+  private val syncStateFlow = combine(isSyncing, syncingChannelId) { syncing, chId ->
+    syncing to chId
+  }
+
   val uiState: StateFlow<TubeBoxUiState> =
     combine(
         repository.channelsFlow,
         repository.videosFlow,
         repository.hideWatched,
         filtersFlow,
-      ) { channels, videos, hideWatched, (chFilter, tagFilter, query) ->
+        syncStateFlow,
+      ) { channels, videos, hideWatched, (chFilter, tagFilter, query), (syncing, syncChId) ->
         val channelNameMap = channels.associate { it.id to it.name }
 
         val countsByChannel = videos.groupBy { it.channelId }
@@ -133,6 +144,9 @@ class TubeBoxViewModel(application: Application) : AndroidViewModel(application)
           unwatchedCount = videos.size - watched,
           watchedCount = watched,
           exampleCount = videos.count { it.isExample },
+          hasLinkedChannels = channels.any { !it.youtubeChannelId.isNullOrBlank() },
+          isSyncing = syncing,
+          syncingChannelId = syncChId,
         )
       }
       .stateIn(
@@ -176,6 +190,67 @@ class TubeBoxViewModel(application: Application) : AndroidViewModel(application)
     _toastMessages.tryEmit(message)
   }
 
+  fun importChannelFromUrl(
+    parsed: ParsedYouTubeLink,
+    customChannelName: String,
+    tag: String,
+    onResult: (Boolean, String?) -> Unit = { _, _ -> },
+  ) {
+    viewModelScope.launch {
+      isSyncing.value = true
+      val outcome = repository.importChannelFromUrl(parsed, customChannelName, tag)
+      isSyncing.value = false
+      if (outcome.errorMessage != null) {
+        onResult(false, outcome.errorMessage)
+        _toastMessages.emit(outcome.errorMessage)
+      } else {
+        val msg =
+          if (outcome.addedCount > 0) {
+            "${outcome.addedCount} video dari \"${outcome.channelName}\" berhasil dimuat."
+          } else {
+            "Channel \"${outcome.channelName}\" tersinkron (${outcome.totalFeedCount} video sudah ada)."
+          }
+        _toastMessages.emit(msg)
+        onResult(true, null)
+      }
+    }
+  }
+
+  fun syncChannel(channel: ChannelEntity) {
+    if (isSyncing.value) return
+    viewModelScope.launch {
+      isSyncing.value = true
+      syncingChannelId.value = channel.id
+      val outcome = repository.syncExistingChannel(channel)
+      syncingChannelId.value = null
+      isSyncing.value = false
+      if (outcome.errorMessage != null) {
+        _toastMessages.emit(outcome.errorMessage)
+      } else if (outcome.addedCount > 0) {
+        _toastMessages.emit("${outcome.addedCount} video baru dari \"${outcome.channelName}\".")
+      } else {
+        _toastMessages.emit("\"${outcome.channelName}\" sudah terbaru.")
+      }
+    }
+  }
+
+  fun syncAllChannels() {
+    if (isSyncing.value) return
+    viewModelScope.launch {
+      isSyncing.value = true
+      val (channelsSynced, totalAdded) = repository.syncAllLinkedChannels()
+      isSyncing.value = false
+      when {
+        channelsSynced == 0 ->
+          _toastMessages.emit("Belum ada channel yang terhubung dengan link YouTube.")
+        totalAdded > 0 ->
+          _toastMessages.emit("$totalAdded video baru dimuat dari $channelsSynced channel.")
+        else ->
+          _toastMessages.emit("Semua $channelsSynced channel sudah terbaru.")
+      }
+    }
+  }
+
   fun addSingleVideo(
     parsed: ParsedYouTubeLink,
     title: String,
@@ -189,10 +264,51 @@ class TubeBoxViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  fun addBatchVideos(links: List<ParsedYouTubeLink>, channelName: String, tag: String) {
+  fun addBatchLinks(
+    links: List<ParsedYouTubeLink>,
+    channelName: String,
+    tag: String,
+    onDone: (Boolean, String?) -> Unit = { _, _ -> },
+  ) {
     viewModelScope.launch {
-      val count = repository.addBatchVideos(links, channelName, tag)
-      _toastMessages.emit("$count tautan berhasil ditambahkan.")
+      val channelLinks = links.filter { it.type == YouTubeContentType.CHANNEL }
+      val mediaLinks = links.filter { it.type != YouTubeContentType.CHANNEL }
+      var addedVideos = 0
+      var failedChannels = 0
+
+      if (channelLinks.isNotEmpty()) {
+        isSyncing.value = true
+        for (chLink in channelLinks) {
+          val outcome =
+            repository.importChannelFromUrl(
+              parsed = chLink,
+              customChannelName = if (channelLinks.size == 1) channelName else "",
+              tag = tag,
+            )
+          if (outcome.errorMessage != null) failedChannels++
+          else addedVideos += outcome.addedCount
+        }
+        isSyncing.value = false
+      }
+
+      if (mediaLinks.isNotEmpty()) {
+        addedVideos += repository.addBatchVideos(mediaLinks, channelName, tag)
+      }
+
+      if (addedVideos > 0 && failedChannels == 0) {
+        _toastMessages.emit("$addedVideos video berhasil ditambahkan.")
+        onDone(true, null)
+      } else if (addedVideos > 0) {
+        _toastMessages.emit("$addedVideos video masuk ($failedChannels channel gagal dimuat).")
+        onDone(true, null)
+      } else if (failedChannels > 0) {
+        val err = "Gagal memuat video dari $failedChannels link channel."
+        _toastMessages.emit(err)
+        onDone(false, err)
+      } else {
+        _toastMessages.emit("Semua video tersebut sudah ada di daftar.")
+        onDone(true, null)
+      }
     }
   }
 
